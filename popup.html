@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<style>
+  body{width:260px;margin:0;padding:12px 14px;font-family:"Sarabun","Leelawadee UI","Segoe UI",Tahoma,sans-serif;font-size:14px;color:#222}
+  h1{font-size:15px;margin:0 0 10px;color:#2d6a4f}
+  label{display:flex;align-items:center;justify-content:space-between;margin:8px 0;gap:8px}
+  select,input[type=number]{width:120px;padding:3px}
+  input[type=color]{width:120px;height:26px;padding:0;border:1px solid #ccc}
+  button{width:100%;margin-top:8px;padding:6px;border:1px solid #2d6a4f;background:#fff;color:#2d6a4f;border-radius:6px;cursor:pointer}
+  button.primary{background:#2d6a4f;color:#fff}
+  .hint{color:#888;font-size:12px;margin-top:8px}
+</style>
+</head>
+<body>
+  <h1>QQ Novel Translator</h1>
+  <label>เปิดการแปล <input type="checkbox" id="enabled"></label>
+  <label>แปลเป็น
+    <select id="target">
+      <option value="th">ไทย</option>
+      <option value="en">English</option>
+      <option value="vi">Tiếng Việt</option>
+      <option value="id">Indonesia</option>
+      <option value="ja">日本語</option>
+      <option value="ko">한국어</option>
+    </select>
+  </label>
+  <label>รูปแบบ
+    <select id="mode">
+      <option value="inline">แสดงใต้ต้นฉบับ</option>
+      <option value="replace">แทนที่ต้นฉบับ</option>
+      <option value="panel">แผงด้านข้าง</option>
+    </select>
+  </label>
+  <label>แสดงจีนในแผง <input type="checkbox" id="showOriginal"></label>
+  <label>ขนาดตัวอักษร (0=ตามเว็บ) <input type="number" id="fontSize" min="0" max="40"></label>
+  <label>สีคำแปล <input type="color" id="color"></label>
+  <button class="primary" id="rescan">แปลหน้านี้ใหม่</button>
+  <button id="clear">ล้างแคชคำแปล</button>
+  <div class="hint">ปุ่มลัด Alt+T = เปิด/ปิด<br>หน้าอ่านแบบ canvas จะแสดงในแผงด้านข้างเสมอ</div>
+  <script src="popup.js"></script>
+</body>
+</html>

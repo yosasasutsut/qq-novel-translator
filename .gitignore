@@ -1,0 +1,5 @@
+*.zip
+__pycache__/
+*.otf
+.DS_Store
+Thumbs.db

@@ -1,0 +1,67 @@
+{
+  "manifest_version": 3,
+  "name": "QQ Novel Translator",
+  "version": "1.2.0",
+  "description": "แปลนิยายจีนบนเว็บ QQ阅读 (xiaoshuo.qq.com) เป็นภาษาไทย ถอดรหัสฟอนต์กันก๊อป และไม่ทำให้หน้าเว็บกระตุก",
+  "permissions": [
+    "storage",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "*://*.qq.com/*",
+    "https://translate.googleapis.com/*",
+    "https://clients5.google.com/*",
+    "*://*.qidian.com/*",
+    "*://*.yuewen.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.qq.com/*"
+      ],
+      "js": [
+        "inject-main.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "*://*.qq.com/*"
+      ],
+      "js": [
+        "decoder.js",
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "QQ Novel Translator"
+  },
+  "commands": {
+    "toggle-translate": {
+      "suggested_key": {
+        "default": "Alt+T"
+      },
+      "description": "เปิด/ปิดการแปล"
+    }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "ref.woff2",
+        "charset.txt"
+      ],
+      "matches": [
+        "*://*.qq.com/*"
+      ]
+    }
+  ]
+}
