@@ -16,6 +16,7 @@
     showOriginal: true,  // in panel
     fontSize: 0,         // 0 = same as page
     color: '#1a7f5a',
+    engine: 'chrome',    // chrome (built-in, on device) | google (online)
   };
 
   const CJK = /[㐀-鿿豈-﫿]/;
@@ -360,7 +361,7 @@ ${TAG}{display:block!important;color:${S.color}!important;margin:.2em 0 .9em!imp
 
   // small status badge
   let statusEl = null, statusTimer = 0;
-  function setStatus(text) {
+  function setStatus(text, hideAfter = 15000) {
     clearTimeout(statusTimer);
     if (!text) { if (statusEl) statusEl.style.display = 'none'; return; }
     if (!statusEl) {
@@ -373,7 +374,7 @@ ${TAG}{display:block!important;color:${S.color}!important;margin:.2em 0 .9em!imp
     }
     statusEl.textContent = text;
     statusEl.style.display = '';
-    statusTimer = setTimeout(() => setStatus(''), 15000);
+    if (hideAfter) statusTimer = setTimeout(() => setStatus(''), hideAfter);
   }
 
   const fsCache = new WeakMap();
@@ -503,11 +504,12 @@ ${TAG}{display:block!important;color:${S.color}!important;margin:.2em 0 .9em!imp
   const queue = new Set();
   let running = 0;
   let pumpTimer = 0;
+  let pauseUntil = 0;
 
   function enqueue(rec) {
     if (rec.inflight || rec.tr) return;
     queue.add(rec);
-    if (!pumpTimer) pumpTimer = setTimeout(pump, 120);
+    if (!pumpTimer) pumpTimer = setTimeout(pump, 400); // gather the whole page first
   }
 
   function priority(rec) {
@@ -523,12 +525,14 @@ ${TAG}{display:block!important;color:${S.color}!important;margin:.2em 0 .9em!imp
   function pump() {
     pumpTimer = 0;
     if (!alive || !S.enabled) return;
-    while (running < 2 && queue.size) {
+    if (pauseUntil === Infinity) return; // waiting for a click (Chrome translator)
+    if (Date.now() < pauseUntil) { pumpTimer = setTimeout(pump, pauseUntil - Date.now() + 100); return; }
+    while (running < 1 && queue.size) {
       const list = [...queue].map((r) => [priority(r), r]).sort((a, b) => a[0] - b[0]);
       const batch = [];
       let len = 0;
       for (const [, r] of list) {
-        if (batch.length && (len + r.src.length > 3000 || batch.length >= 30)) break;
+        if (batch.length && (len + r.src.length > 4500 || batch.length >= 120)) break;
         batch.push(r);
         len += r.src.length;
       }
@@ -538,9 +542,79 @@ ${TAG}{display:block!important;color:${S.color}!important;margin:.2em 0 .9em!imp
     }
   }
 
+  // ---- Chrome built-in translator (Translator API, runs on device:
+  // no network, no rate limit). First use downloads the language model,
+  // which Chrome only allows after a user click.
+  let chromeTr = null, chromeTrLang = null, chromeTrWait = false, chromeTrBroken = false;
+  async function createChromeTranslator(tl) {
+    const t = await Translator.create({ sourceLanguage: 'zh', targetLanguage: tl });
+    chromeTr = t; chromeTrLang = tl; chromeTrWait = false;
+    return t;
+  }
+  async function getChromeTranslator() {
+    const tl = S.target;
+    if (chromeTr && chromeTrLang === tl) return chromeTr;
+    if (chromeTrBroken || typeof Translator === 'undefined') return null;
+    try {
+      const a = await Translator.availability({ sourceLanguage: 'zh', targetLanguage: tl });
+      if (a === 'unavailable') return null;
+      if (a === 'available') return await createChromeTranslator(tl);
+      // downloadable / downloading: wait for a click anywhere on the page
+      if (!chromeTrWait) {
+        chromeTrWait = true;
+        setStatus('คลิกที่ไหนก็ได้บนหน้าเว็บ เพื่อเปิดตัวแปลในเครื่องของ Chrome (ครั้งแรกครั้งเดียว)', 0);
+        const onClick = () => {
+          document.removeEventListener('pointerdown', onClick, true);
+          setStatus('กำลังดาวน์โหลดตัวแปลภาษาของ Chrome…', 0);
+          createChromeTranslator(S.target)
+            .then(() => { setStatus(''); pauseUntil = 0; pump(); })
+            .catch((e) => {
+              console.warn('[qqtr] Chrome translator failed', e);
+              chromeTrBroken = true; chromeTrWait = false; pauseUntil = 0;
+              setStatus('ตัวแปลของ Chrome ใช้ไม่ได้ เปลี่ยนไปใช้ Google');
+              pump();
+            });
+        };
+        document.addEventListener('pointerdown', onClick, true);
+      }
+      return 'wait';
+    } catch (e) {
+      console.warn('[qqtr] Translator API error', e);
+      return null;
+    }
+  }
+
   async function send(batch) {
     const srcs = batch.map((r) => r.src);
     const tl = S.target;
+    if (S.engine === 'chrome') {
+      const t = await getChromeTranslator();
+      if (t === 'wait') {
+        batch.forEach((r) => { r.inflight = false; queue.add(r); });
+        pauseUntil = Infinity; // resumed by the click handler
+        return;
+      }
+      if (t) {
+        for (let i = 0; i < batch.length; i++) {
+          const r = batch[i];
+          r.inflight = false;
+          if (r.src !== srcs[i] || tl !== S.target) { enqueue(r); continue; }
+          try {
+            r.tr = (await t.translate(r.src)).trim();
+          } catch (e) {
+            console.warn('[qqtr] Chrome translate failed', e);
+            r.tr = null;
+            queue.add(r);
+            chromeTrBroken = true; // fall back to Google for the rest
+            continue;
+          }
+          memCache.set(r.src, r.tr);
+          if (r.kind === 'dom') placeDom(r);
+        }
+        schedulePanel();
+        return;
+      }
+    }
     let res;
     try {
       res = await chrome.runtime.sendMessage({ type: 'translate', texts: srcs, tl });
@@ -549,6 +623,16 @@ ${TAG}{display:block!important;color:${S.color}!important;margin:.2em 0 .9em!imp
       if (String(e).includes('context invalidated')) { shutdown(); return; }
       res = { ok: false, err: String(e) };
     }
+    if (res && !res.ok && res.wait) {
+      // Google says "too many requests": pause everything, then continue.
+      pauseUntil = Date.now() + res.wait;
+      setStatus(`Google จำกัดการแปลชั่วคราว จะลองใหม่ใน ${Math.ceil(res.wait / 1000)} วินาที`);
+      batch.forEach((r) => { r.inflight = false; queue.add(r); });
+      clearTimeout(pumpTimer);
+      pumpTimer = setTimeout(() => { setStatus(''); pump(); }, res.wait + 500);
+      return;
+    }
+    if (res && !res.ok) console.warn('[qqtr] translate failed:', res.err);
     batch.forEach((r, i) => {
       r.inflight = false;
       if (r.src !== srcs[i] || tl !== S.target) { enqueue(r); return; }
@@ -559,8 +643,11 @@ ${TAG}{display:block!important;color:${S.color}!important;margin:.2em 0 .9em!imp
         if (r.kind === 'dom') placeDom(r);
       } else {
         r.failed = (r.failed || 0) + 1;
-        if (r.failed < 4) setTimeout(() => enqueue(r), 1500 * r.failed);
-        else r.tr = '[แปลไม่สำเร็จ]';
+        if (r.failed < 3) setTimeout(() => enqueue(r), 5000 * r.failed);
+        else {
+          r.tr = '[แปลไม่สำเร็จ: ' + ((res && res.err) || 'unknown') + ']';
+          if (r.kind === 'dom') placeDom(r);
+        }
       }
     });
     schedulePanel();
@@ -702,7 +789,8 @@ ${TAG}{display:block!important;color:${S.color}!important;margin:.2em 0 .9em!imp
     if (!prev.enabled) { panelClosed = false; start(); return; }
 
     ensureStyle();
-    if (S.target !== prev.target) {
+    if (S.engine !== prev.engine) { chromeTrBroken = false; pauseUntil = 0; }
+    if (S.target !== prev.target || S.engine !== prev.engine) {
       memCache.clear();
       for (const r of canvasRecs.values()) r.tr = null;
       clearDom();

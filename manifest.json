@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "QQ Novel Translator",
-  "version": "1.2.0",
+  "version": "1.4.0",
   "description": "แปลนิยายจีนบนเว็บ QQ阅读 (xiaoshuo.qq.com) เป็นภาษาไทย ถอดรหัสฟอนต์กันก๊อป และไม่ทำให้หน้าเว็บกระตุก",
   "permissions": [
     "storage",
@@ -10,7 +10,7 @@
   "host_permissions": [
     "*://*.qq.com/*",
     "https://translate.googleapis.com/*",
-    "https://clients5.google.com/*",
+    "https://translation.googleapis.com/*",
     "*://*.qidian.com/*",
     "*://*.yuewen.com/*"
   ],

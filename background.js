@@ -1,21 +1,42 @@
 // Service worker: does all network translation (no CORS issues in content scripts)
 // and caches results in chrome.storage.local.
-
-const MAX_CONCURRENT = 3;
-let active = 0;
-const waiters = [];
-
-async function withSlot(fn) {
-  if (active >= MAX_CONCURRENT) await new Promise((r) => waiters.push(r));
-  active++;
-  try { return await fn(); } finally {
-    active--;
-    const next = waiters.shift();
-    if (next) next();
-  }
-}
+//
+// Google's free endpoint answers HTTP 429 when it gets too many requests.
+// So: one request at a time, a gap between requests, and a global cooldown
+// after a 429 (no retry storm).
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+class RateLimited extends Error {
+  constructor(wait) { super('rate limited'); this.wait = wait; }
+}
+
+const MIN_GAP = 700;            // ms between requests to the free endpoint
+let lastRequest = 0;
+let cooldownUntil = 0;
+let strikes = 0;
+let chain = Promise.resolve();
+
+// Serialize requests and keep a gap between them.
+function throttled(fn) {
+  const run = chain.then(async () => {
+    const now = Date.now();
+    if (now < cooldownUntil) throw new RateLimited(cooldownUntil - now);
+    const wait = lastRequest + MIN_GAP - now;
+    if (wait > 0) await sleep(wait);
+    lastRequest = Date.now();
+    return fn();
+  });
+  chain = run.catch(() => {});
+  return run;
+}
+
+function hitLimit() {
+  strikes = Math.min(strikes + 1, 5);
+  const wait = 60000 * 2 ** (strikes - 1);        // 1, 2, 4, 8, 16 min
+  cooldownUntil = Date.now() + wait;
+  throw new RateLimited(wait);
+}
 
 function hash(str) {
   // cyrb53
@@ -31,58 +52,51 @@ function hash(str) {
 }
 const cacheKey = (tl, t) => `c:${tl}:${hash(t)}:${t.length}`;
 
-async function fetchRetry(url, init, tries = 3) {
-  let lastErr;
-  for (let i = 0; i < tries; i++) {
-    try {
-      const res = await fetch(url, init);
-      if (res.ok) return await res.json();
-      lastErr = new Error('HTTP ' + res.status);
-      if (res.status !== 429 && res.status < 500) break;
-    } catch (e) {
-      lastErr = e;
-    }
-    await sleep(800 * 2 ** i);
-  }
-  throw lastErr;
-}
-
-// Primary: translate.googleapis.com (gtx). POST allows long text.
+// Free endpoint (translate.googleapis.com, client=gtx). POST allows long text.
 async function gtx(text, tl) {
   const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t`;
-  const data = await withSlot(() => fetchRetry(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-    body: 'q=' + encodeURIComponent(text),
-  }));
+  const data = await throttled(async () => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+      body: 'q=' + encodeURIComponent(text),
+    });
+    if (res.status === 429) hitLimit();
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    strikes = 0;
+    return res.json();
+  });
   if (!Array.isArray(data) || !Array.isArray(data[0])) throw new Error('bad response');
   return data[0].map((s) => (s && s[0]) || '').join('');
 }
 
-// Fallback endpoint, one text per call.
-async function clients5(text, tl) {
-  const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(text)}`;
-  const data = await withSlot(() => fetchRetry(url, {}, 2));
-  const first = Array.isArray(data) ? data[0] : null;
-  if (typeof first === 'string') return first;
-  if (Array.isArray(first)) return String(first[0] ?? '');
-  throw new Error('bad response');
-}
-
-async function translateOne(text, tl) {
-  try { return (await gtx(text, tl)).trim(); }
-  catch (e) { return (await clients5(text, tl)).trim(); }
-}
-
 // Join paragraphs with "\n" so one request covers many of them.
-// If Google merges/splits lines, fall back to one request per paragraph.
+// If Google merges or splits lines, split the chunk in two and try again
+// (a few extra requests, never one request per paragraph).
+async function translateFree(texts, tl) {
+  if (texts.length === 1) return [(await gtx(texts[0], tl)).trim()];
+  const out = (await gtx(texts.join('\n'), tl)).split('\n');
+  if (out.length === texts.length) return out.map((s) => s.trim());
+  const mid = Math.ceil(texts.length / 2);
+  return [...await translateFree(texts.slice(0, mid), tl), ...await translateFree(texts.slice(mid), tl)];
+}
+
+// Official Google Cloud Translation API (v2), used when the user sets a key.
+async function translateCloud(texts, tl, key) {
+  const res = await fetch(`https://translation.googleapis.com/language/translate/v2?key=${encodeURIComponent(key)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ q: texts, target: tl, format: 'text' }),
+  });
+  if (res.status === 429) throw new RateLimited(30000);
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data && data.error && data.error.message) || 'HTTP ' + res.status);
+  return data.data.translations.map((t) => t.translatedText.trim());
+}
+
 async function translateChunk(texts, tl) {
-  if (texts.length === 1) return [await translateOne(texts[0], tl)];
-  try {
-    const out = (await gtx(texts.join('\n'), tl)).split('\n');
-    if (out.length === texts.length) return out.map((s) => s.trim());
-  } catch (e) { /* fall through */ }
-  return Promise.all(texts.map((t) => translateOne(t, tl)));
+  const { apiKey = '' } = await chrome.storage.sync.get('apiKey');
+  return apiKey.trim() ? translateCloud(texts, tl, apiKey.trim()) : translateFree(texts, tl);
 }
 
 async function translateBatch(texts, tl) {
@@ -98,12 +112,12 @@ async function translateBatch(texts, tl) {
   let cur = [], len = 0;
   for (const i of missing) {
     const l = texts[i].length;
-    if (cur.length && (len + l > 3500 || cur.length >= 40)) { chunks.push(cur); cur = []; len = 0; }
+    if (cur.length && (len + l > 4500 || cur.length >= 120)) { chunks.push(cur); cur = []; len = 0; }
     cur.push(i); len += l + 1;
   }
   if (cur.length) chunks.push(cur);
 
-  await Promise.all(chunks.map(async (idx) => {
+  for (const idx of chunks) {
     const out = await translateChunk(idx.map((i) => texts[i]), tl);
     const save = {};
     idx.forEach((i, k) => {
@@ -111,7 +125,7 @@ async function translateBatch(texts, tl) {
       if (out[k]) save[keys[i]] = out[k];
     });
     await chrome.storage.local.set(save);
-  }));
+  }
   return result;
 }
 
@@ -131,7 +145,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, send) => {
   if (msg && msg.type === 'translate') {
     translateBatch(msg.texts, msg.tl || 'th')
       .then((r) => send({ ok: true, r }))
-      .catch((e) => send({ ok: false, err: String(e && e.message || e) }));
+      .catch((e) => send({ ok: false, err: String(e && e.message || e), wait: e instanceof RateLimited ? e.wait : 0 }));
     return true;
   }
   if (msg && msg.type === 'fetchFont') {
