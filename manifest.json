@@ -1,18 +1,20 @@
 {
   "manifest_version": 3,
   "name": "QQ Novel Translator",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "แปลนิยายจีนบนเว็บ QQ阅读 (xiaoshuo.qq.com) เป็นภาษาไทย ถอดรหัสฟอนต์กันก๊อป และไม่ทำให้หน้าเว็บกระตุก",
   "permissions": [
     "storage",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "alarms"
   ],
   "host_permissions": [
     "*://*.qq.com/*",
     "https://translate.googleapis.com/*",
     "https://translation.googleapis.com/*",
     "*://*.qidian.com/*",
-    "*://*.yuewen.com/*"
+    "*://*.yuewen.com/*",
+    "https://raw.githubusercontent.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -63,5 +65,6 @@
         "*://*.qq.com/*"
       ]
     }
-  ]
+  ],
+  "homepage_url": "https://github.com/yosasasutsut/qq-novel-translator"
 }

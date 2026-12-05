@@ -14,7 +14,11 @@
 </style>
 </head>
 <body>
-  <h1>QQ Novel Translator</h1>
+  <h1>QQ Novel Translator <span id="ver" style="font-weight:normal;color:#888;font-size:12px"></span></h1>
+  <div id="update" style="display:none;background:#fff3f3;border:1px solid #d33;border-radius:6px;padding:6px 8px;margin-bottom:8px;color:#a00">
+    มีเวอร์ชันใหม่ <b id="latest"></b>
+    <button id="openRepo" class="primary" style="margin-top:6px">เปิดหน้าดาวน์โหลด</button>
+  </div>
   <label>เปิดการแปล <input type="checkbox" id="enabled"></label>
   <label>แปลเป็น
     <select id="target">
@@ -45,7 +49,8 @@
   <label>Google Cloud API key <input type="password" id="apiKey" placeholder="ไม่ใส่ = ใช้ฟรี" style="width:120px"></label>
   <button class="primary" id="rescan">แปลหน้านี้ใหม่</button>
   <button id="clear">ล้างแคชคำแปล</button>
-  <div class="hint">ปุ่มลัด Alt+T = เปิด/ปิด<br>Chrome ในเครื่อง: เร็ว ไม่จำกัด ไม่ใช้เน็ต<br>API key ใช้กับ Google ออนไลน์เท่านั้น<br>หน้าอ่านแบบ canvas จะแสดงในแผงด้านข้างเสมอ</div>
+  <button id="checkUpdate">เช็คอัปเดต</button>
+  <div class="hint">ปุ่มลัด Alt+T = เปิด/ปิด<br>อัปเดต: git pull หรือโหลด ZIP ใหม่ แล้วกด ⟳ ใน chrome://extensions<br>Chrome ในเครื่อง: เร็ว ไม่จำกัด ไม่ใช้เน็ต<br>API key ใช้กับ Google ออนไลน์เท่านั้น<br>หน้าอ่านแบบ canvas จะแสดงในแผงด้านข้างเสมอ</div>
   <script src="popup.js"></script>
 </body>
 </html>

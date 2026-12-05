@@ -165,3 +165,56 @@ chrome.commands.onCommand.addListener(async (cmd) => {
   const { enabled = true } = await chrome.storage.sync.get('enabled');
   await chrome.storage.sync.set({ enabled: !enabled });
 });
+
+// ------------------------------------------------------------ update check
+// Unpacked extensions never update themselves. Once a day we compare our
+// version with manifest.json on GitHub and show "NEW" on the icon.
+const REPO = 'yosasasutsut/qq-novel-translator';
+const REMOTE_MANIFEST = `https://raw.githubusercontent.com/${REPO}/main/manifest.json`;
+
+function newer(a, b) { // true if version a > b
+  const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] || 0, y = pb[i] || 0;
+    if (x !== y) return x > y;
+  }
+  return false;
+}
+
+async function showBadge(latest) {
+  const current = chrome.runtime.getManifest().version;
+  const has = !!latest && newer(latest, current);
+  await chrome.action.setBadgeText({ text: has ? 'NEW' : '' });
+  if (has) await chrome.action.setBadgeBackgroundColor({ color: '#d33' });
+  await chrome.action.setTitle({ title: has ? `QQ Novel Translator — มีเวอร์ชันใหม่ ${latest}` : 'QQ Novel Translator' });
+  return has;
+}
+
+async function checkUpdate() {
+  const current = chrome.runtime.getManifest().version;
+  const res = await fetch(REMOTE_MANIFEST, { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const latest = String((await res.json()).version || '');
+  await chrome.storage.local.set({ updateInfo: { latest, checkedAt: Date.now() } });
+  const hasUpdate = await showBadge(latest);
+  return { current, latest, hasUpdate, repo: `https://github.com/${REPO}` };
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.alarms.create('update-check', { periodInMinutes: 24 * 60, delayInMinutes: 1 });
+  checkUpdate().catch(() => {});
+});
+chrome.runtime.onStartup.addListener(() => { checkUpdate().catch(() => {}); });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'update-check') checkUpdate().catch(() => {}); });
+
+// keep the badge after the service worker restarts
+chrome.storage.local.get('updateInfo').then(({ updateInfo }) => showBadge(updateInfo && updateInfo.latest));
+
+chrome.runtime.onMessage.addListener((msg, _sender, send) => {
+  if (msg && msg.type === 'checkUpdate') {
+    checkUpdate()
+      .then((r) => send({ ok: true, ...r }))
+      .catch((e) => send({ ok: false, err: String(e && e.message || e), current: chrome.runtime.getManifest().version }));
+    return true;
+  }
+});
