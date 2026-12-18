@@ -187,7 +187,17 @@ ${TAG}{display:block!important;color:${S.color}!important;margin:.2em 0 .9em!imp
       if (k.nodeType === 3) s += k.data;
       else if (k.nodeType === 1) s += visibleText(k);
     }
+    // Decoy: `x::first-letter { font-size: 0 }` hides the element's own char
+    // and `x::after { content: "real" }` shows the real one.
+    if (!INLINE.has(d) && firstLetterHidden(el)) s = stripFirstLetter(s);
     return s + pseudoText(el, '::after');
+  }
+  function firstLetterHidden(el) {
+    return parseFloat(getComputedStyle(el, '::first-letter').fontSize) < 1;
+  }
+  // CSS first letter: leading punctuation + one character (+ punctuation right after it).
+  function stripFirstLetter(s) {
+    return s.replace(/^(\s*)[\p{P}]*[^\s\p{P}]?[\p{P}]*/u, '$1');
   }
 
   function fontFaceKey() {
