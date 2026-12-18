@@ -2,6 +2,10 @@
 
 Chrome extension สำหรับอ่านนิยายจีนบน [QQ阅读](https://xiaoshuo.qq.com) เป็นภาษาไทย
 
+Example
+<img width="1420" height="945" alt="image" src="https://github.com/user-attachments/assets/372a5f49-be98-4746-8161-867b937592ec" />
+
+
 ## ที่มา
 
 ผมอ่านนิยายจีนบน QQ阅读 (xiaoshuo.qq.com) และอยากอ่านเป็นภาษาไทย เลยใช้ extension Google แปลภาษา แต่ใช้กับเว็บนี้ไม่ได้
